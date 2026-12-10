@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 // Load server/.env first, then a root-level .env if present (without overriding).
+// here = server/src/config, so: server/.env is ../../.env, repo root is ../../../.env
 dotenv.config({ path: path.resolve(here, '../../.env') });
-dotenv.config({ path: path.resolve(here, '../.env') });
+dotenv.config({ path: path.resolve(here, '../../../.env') });
 
 const bool = (value, fallback = false) => {
   if (value === undefined || value === '') return fallback;
