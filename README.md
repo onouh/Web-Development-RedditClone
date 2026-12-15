@@ -4,6 +4,8 @@ A production-shaped **MERN** Reddit clone: MongoDB replica set with ACID transac
 
 ![stack](https://img.shields.io/badge/stack-MERN-FF4500) ![realtime](https://img.shields.io/badge/realtime-Socket.IO-010101) ![tests](https://img.shields.io/badge/tests-Vitest%20%2B%20replica%20set-46D160)
 
+**Live deployment:** <https://threadit-zeta.vercel.app>
+
 ---
 
 ## Quick start
@@ -47,8 +49,10 @@ npm run dev
 | --- | --- |
 | `MONGO_URI` | MongoDB connection string. **Must be a replica set** for transactions. |
 | `JWT_SECRET`, `JWT_REFRESH_SECRET` | Sign access (15 min) and refresh (7 day) tokens. |
-| `CLIENT_URL`, `CORS_ORIGINS` | Allowed browser origins for CORS and Socket.IO. |
-| `CROSS_SITE_COOKIES` | `true` when the SPA and API live on different sites (uses `SameSite=None; Secure`). |
+| `CLIENT_URL`, `CORS_ORIGINS` | Allowed browser origins for CORS and Socket.IO. Vercel deployment URLs are added automatically. |
+| `CROSS_SITE_COOKIES` | `true` when the SPA and API live on different sites (uses `SameSite=None; Secure`). Not needed on Vercel Services because both services share one origin. |
+| `REDIS_URL` | Redis connection URL. Required on Vercel for Socket.IO rooms, presence, and notifications across function instances. |
+| `BLOB_READ_WRITE_TOKEN` | Vercel Blob read/write token. Required for image uploads. |
 | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL_NAME` | `gemini` or `openai`. Without a key the summarizer uses a local extractive fallback. |
 | `SEED_PASSWORD` | Password assigned to demo accounts. |
 
@@ -79,7 +83,7 @@ npm run dev
 ### Bonuses & extra features
 
 - **Realtime chat (+5%)** — Socket.IO DMs and group chats, persisted history, unread counts, typing indicators, online presence, floating drawer + full `/chat` page.
-- **Deployment readiness (+5%)** — single-origin Render blueprint (`render.yaml`), separate Vercel/Render topology documented below, `/api/health`, SPA rewrite config, environment-based CORS/cookies.
+- **Deployment readiness (+5%)** — Vercel Services deployment (Vite client + Express server in one project), single-origin Render blueprint (`render.yaml`), `/api/health`, Vercel Blob uploads, Redis-backed realtime, environment-based CORS/cookies.
 - **AI Thread TL;DR & sentiment pulse** — consensus, counterpoints and tone for any comment tree (`POST /posts/:id/comments/summarize`).
 - **AI Mod-Assist** — a `/r/:name/mod` page lists open reports, scores reported content or a pasted draft against the community's written rules, and suggests an action + removal reason (`POST /ai/mod-check`), always human-in-the-loop.
 - **Comment voting & karma** — the vote engine handles `targetType: 'comment'` and updates `commentKarma` on the author.
@@ -244,24 +248,48 @@ All endpoints are documented in Swagger with request bodies, validation errors (
 
 ## Deployment (public HTTPS)
 
-### Option A — single origin (recommended, cookies “just work”)
+### Vercel Services (recommended)
+
+The repository deploys as **one Vercel project with two services**, defined in the root `vercel.json`:
+
+| Service | Root | Framework | Public paths |
+| --- | --- | --- | --- |
+| `client` | `client` | Vite | `/*` (SPA catch-all) |
+| `server` | `server` | Express | `/api/*`, `/api-docs`, `/api-docs/*`, `/api-docs.json` |
+
+- **One origin.** The browser uses relative `/api` URLs. API cookies work on the deployment domain, so `CROSS_SITE_COOKIES` stays `false`.
+- **Deep links.** A service-scoped rewrite in the `client` service sends client routes to `/index.html`, so paths such as `/r/webdev` load the SPA directly.
+- **Realtime at `/api/socket.io`.** Socket.IO runs inside the `server` service under the `/api/*` rewrite. Clients use the WebSocket transport directly and rejoin rooms after reconnect. Vercel limits WebSocket duration, so `maxDuration` is set to 300 seconds.
+- **Shared state in Redis.** Set `REDIS_URL` so chat rooms, presence, and notifications work across function instances. Without it, local development still uses an in-memory fallback.
+- **Vercel Blob uploads.** Set `BLOB_READ_WRITE_TOKEN` from a Blob store connected to the project. The browser uploads directly to Blob, keeping the 5 MB limit.
+- **No service bindings.** The client is static browser code, not a server caller. It reaches the server through the public `/api/*` rewrite; no internal service URL variable is needed.
+
+**Deployment steps:**
+
+1. Create a Vercel project from this repository and set its framework to **Services** in Build and Deployment settings.
+2. Connect a MongoDB Atlas replica set and set `MONGO_URI`. In Atlas **Network Access**, allow Vercel's function IP addresses (use `0.0.0.0/0` or private networking) with a dedicated database user that has least privilege.
+3. Add `JWT_SECRET` and `JWT_REFRESH_SECRET`.
+4. Add a Redis database (for example from the Vercel Marketplace) and set `REDIS_URL`.
+5. Connect a Vercel Blob store and set `BLOB_READ_WRITE_TOKEN`.
+6. Optionally set `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL_NAME`, and `SEED_PASSWORD`.
+7. Deploy with `vercel --prod` (or push to the connected Git branch).
+
+For a custom domain, set `CLIENT_URL` and `CORS_ORIGINS` to the public URL. Vercel deployment and branch URLs are detected automatically.
+
+The `server` service exports an HTTP server for Vercel and connects to MongoDB on requests. Locally, `npm start` still connects first and then listens on port `5050`.
+
+### Render (single-origin alternative)
 
 `render.yaml` deploys one Render web service that runs the API, serves the built SPA, and hosts Socket.IO:
 
 1. Create a MongoDB Atlas cluster (M0) and copy its SRV URI.
 2. Render → **New → Blueprint** → select this repo (`render.yaml`).
-3. Set `MONGO_URI` and `CLIENT_URL`/`CORS_ORIGINS` to the Render URL.
+3. Set `MONGO_URI` and `CLIENT_URL`/`CORS_ORIGINS` to the Render URL. Set `BLOB_READ_WRITE_TOKEN` for uploads.
 4. Deploy. `NODE_ENV=production` makes Express serve `client/dist` with an SPA fallback.
-
-### Option B — Vercel frontend + Render API
-
-- **API:** Render web service (root directory repo root): build `npm install`, start `npm start` (`NODE_ENV=production`, `CROSS_SITE_COOKIES=true`).
-- **Frontend:** Vercel with root directory `client`, build `npm run build`, output `dist` (`client/vercel.json` rewrites SPA routes). Set `VITE_API_URL=https://your-api.onrender.com`.
-- Set `CLIENT_URL` and `CORS_ORIGINS` to the Vercel URL on the API. Refresh cookies use `SameSite=None; Secure`; browsers that block third-party cookies may require Option A.
 
 ### Media
 
-Uploads are written to `server/uploads` and served at `/uploads/*` (5 MB limit, image MIME types only). On ephemeral PaaS filesystems, use image URLs or attach a persistent disk. Production could swap `middleware/upload.js` for Cloudinary/S3 using the `CLOUDINARY_*` variables in `.env.example`.
+Uploads go from the browser directly to **Vercel Blob**. `POST /api/uploads` only checks the logged-in user and returns a short-lived upload token. Allowed files are PNG, JPEG, WebP, or GIF images up to 5 MB. The stored file URL is saved on the post or profile. Without `BLOB_READ_WRITE_TOKEN`, the upload route returns `503`.
 
 ---
 
@@ -278,7 +306,7 @@ Uploads are written to `server/uploads` and served at `/uploads/*` (5 MB limit, 
 
 ## Known limitations
 
-- Image storage is local disk (see **Media** above); Cloudinary is not wired yet.
+- Image uploads need `BLOB_READ_WRITE_TOKEN`; without it, uploads return `503` and only image URLs work.
 - No OAuth, email verification or password-reset flow.
 - Groups chats can be created via the API but the UI only starts 1-on-1 chats.
 - Moderator UI covers removal, reports and bans; flair/rule editing is API-only.
