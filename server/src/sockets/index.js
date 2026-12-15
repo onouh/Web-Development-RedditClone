@@ -1,11 +1,12 @@
 import { Server } from 'socket.io';
 import { env } from '../config/env.js';
+import { connectDatabase } from '../config/db.js';
 import { User } from '../models/User.js';
 import { verifyAccessToken } from '../utils/tokens.js';
 import { setIO } from './realtime.js';
+import { attachRedisAdapter } from './redis.js';
+import { listOnlineUsers, registerPresence, unregisterPresence } from './presence.js';
 import { markConversationRead, requireParticipant, sendMessage } from '../services/chatService.js';
-
-const online = new Map(); // userId -> Set<socketId>
 
 const typingPayload = (socket, conversationId, isTyping) => ({
   conversationId: String(conversationId),
@@ -15,18 +16,29 @@ const typingPayload = (socket, conversationId, isTyping) => ({
   isTyping,
 });
 
+// Public path /api/socket.io stays under the /api/* rewrite to the server service.
+export const SOCKET_PATH = '/api/socket.io';
+
 export function initSocketServer(httpServer) {
   const io = new Server(httpServer, {
+    path: SOCKET_PATH,
     cors: { origin: env.corsOrigins, credentials: true },
     maxHttpBufferSize: 1_000_000,
   });
   setIO(io);
+
+  if (env.redisUrl) {
+    attachRedisAdapter(io);
+  } else if (env.isProduction) {
+    console.warn('[socket] REDIS_URL is not set; realtime events will not cross function instances');
+  }
 
   io.use(async (socket, next) => {
     try {
       const token = socket.handshake.auth?.token || socket.handshake.query?.token;
       if (!token) return next(new Error('Authentication required'));
       const payload = verifyAccessToken(token);
+      await connectDatabase();
       const user = await User.findById(payload.sub).select(
         'username displayName avatarUrl postKarma commentKarma createdAt',
       );
@@ -42,10 +54,13 @@ export function initSocketServer(httpServer) {
     const userId = String(socket.user._id);
     socket.join(`user:${userId}`);
 
-    if (!online.has(userId)) online.set(userId, new Set());
-    online.get(userId).add(socket.id);
-    socket.emit('presence:list', [...online.keys()]);
-    io.emit('presence:update', { userId, online: true });
+    void registerPresence(userId, socket.id)
+      .then(async (becameOnline) => {
+        const ids = await listOnlineUsers();
+        socket.emit('presence:list', ids);
+        if (becameOnline) io.emit('presence:update', { userId, online: true });
+      })
+      .catch((error) => console.warn('[presence] failed to register socket:', error.message));
 
     const safe = (handler) => async (payload, ack) => {
       try {
@@ -100,14 +115,11 @@ export function initSocketServer(httpServer) {
     );
 
     socket.on('disconnect', () => {
-      const sockets = online.get(userId);
-      if (sockets) {
-        sockets.delete(socket.id);
-        if (sockets.size === 0) {
-          online.delete(userId);
-          io.emit('presence:update', { userId, online: false });
-        }
-      }
+      void unregisterPresence(userId, socket.id)
+        .then((wentOffline) => {
+          if (wentOffline) io.emit('presence:update', { userId, online: false });
+        })
+        .catch((error) => console.warn('[presence] failed to remove socket:', error.message));
     });
   });
 

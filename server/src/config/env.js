@@ -17,8 +17,29 @@ const bool = (value, fallback = false) => {
 const list = (value, fallback = []) =>
   (value ? String(value).split(',') : fallback).map((item) => item.trim()).filter(Boolean);
 
+const stripTrailingSlash = (value) => String(value || '').trim().replace(/\/+$/, '');
+
+const toOrigin = (value) => {
+  const cleaned = stripTrailingSlash(value);
+  if (!cleaned) return null;
+  return /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+};
+
 const isProduction = process.env.NODE_ENV === 'production';
-const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+const clientUrl = stripTrailingSlash(process.env.CLIENT_URL || 'http://localhost:5173');
+const vercelOrigins = [
+  process.env.VERCEL_URL,
+  process.env.VERCEL_BRANCH_URL,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL,
+]
+  .map(toOrigin)
+  .filter(Boolean);
+const defaultOrigins = isProduction
+  ? [clientUrl]
+  : [clientUrl, 'http://localhost:5173', 'http://127.0.0.1:5173'];
+const corsOrigins = [
+  ...new Set([...list(process.env.CORS_ORIGINS, defaultOrigins), ...vercelOrigins].map(stripTrailingSlash).filter(Boolean)),
+];
 
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -32,19 +53,15 @@ export const env = {
   accessTokenTtl: process.env.ACCESS_TOKEN_TTL || '15m',
   refreshTokenDays: Number(process.env.REFRESH_TOKEN_TTL_DAYS || 7),
   clientUrl,
-  corsOrigins: list(process.env.CORS_ORIGINS, [
-    clientUrl,
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-  ]),
+  corsOrigins,
   crossSiteCookies: bool(process.env.CROSS_SITE_COOKIES, false),
+  redisUrl: process.env.REDIS_URL || '',
   ai: {
     provider: (process.env.AI_PROVIDER || 'gemini').toLowerCase(),
     apiKey: process.env.AI_API_KEY || '',
     model: process.env.AI_MODEL_NAME || 'gemini-2.0-flash',
     baseUrl: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   },
-  uploadsDir: path.resolve(here, '../uploads'),
   seedPassword: process.env.SEED_PASSWORD || 'Password123!',
 };
 

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { io } from 'socket.io-client';
-import { getAccessToken, refreshSession, setAccessToken, socketOrigin } from '../lib/api.js';
+import { getAccessToken, refreshSession, setAccessToken, socketOrigin, socketPath } from '../lib/api.js';
 import { useAuth } from './AuthContext.jsx';
 
 const SocketContext = createContext({ socket: null, online: new Set() });
@@ -18,9 +18,11 @@ export function SocketProvider({ children }) {
     }
 
     const connection = io(socketOrigin(), {
+      path: socketPath(),
+      // Vercel Functions serve WebSockets directly; HTTP long-polling is not sticky across instances.
+      transports: ['websocket'],
       // Read the module token on every (re)connect so a rotated access token is used.
       auth: (callback) => callback({ token: getAccessToken() || token }),
-      transports: ['websocket', 'polling'],
       reconnectionAttempts: 8,
     });
 

@@ -1,7 +1,7 @@
 import { Conversation } from '../models/Conversation.js';
 import { Message } from '../models/Message.js';
 import { ApiError } from '../utils/http.js';
-import { getIO } from '../sockets/realtime.js';
+import { emitToRooms } from '../sockets/realtime.js';
 import { serializeMessage } from '../utils/serializers.js';
 import { createNotification } from './notificationService.js';
 
@@ -37,18 +37,15 @@ export async function sendMessage({ conversationId, senderId, content, tempId })
   await message.populate('senderId', SENDER_FIELDS);
   const payload = serializeMessage(message);
 
-  const io = getIO();
-  if (io) {
-    const rooms = [
-      `conversation:${conversation._id}`,
-      ...conversation.participants.map((id) => `user:${id}`),
-    ];
-    io.to(rooms).emit('message:new', {
-      conversationId: String(conversation._id),
-      message: payload,
-      tempId: tempId || null,
-    });
-  }
+  const rooms = [
+    `conversation:${conversation._id}`,
+    ...conversation.participants.map((id) => `user:${id}`),
+  ];
+  emitToRooms(rooms, 'message:new', {
+    conversationId: String(conversation._id),
+    message: payload,
+    tempId: tempId || null,
+  });
 
   const recipients = conversation.participants.filter((id) => String(id) !== String(senderId));
   await Promise.all(

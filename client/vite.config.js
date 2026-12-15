@@ -8,10 +8,9 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      '/api/socket.io': { target: apiTarget, ws: true, changeOrigin: true },
       '/api': { target: apiTarget, changeOrigin: true },
       '/api-docs': { target: apiTarget, changeOrigin: true },
-      '/uploads': { target: apiTarget, changeOrigin: true },
-      '/socket.io': { target: apiTarget, ws: true, changeOrigin: true },
     },
   },
   build: { outDir: 'dist', sourcemap: false },

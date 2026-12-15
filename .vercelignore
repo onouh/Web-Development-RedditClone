@@ -1,0 +1,28 @@
+# Local secrets and Vercel state
+.env
+.env.*
+/.vercel
+
+# Local tooling and transcripts
+/.freebuff
+/.tools
+/.cloud-attachments
+
+# Dependencies and build output (Vercel builds the SPA from source)
+/node_modules
+/client/node_modules
+/server/node_modules
+/client/dist
+/server/uploads
+
+# Files not needed for the production build or runtime
+/docs
+/e2e
+/scripts
+/test-results
+/playwright-report
+/playwright.config.js
+/server/tests
+/server/vitest.config.js
+.DS_Store
+*.log

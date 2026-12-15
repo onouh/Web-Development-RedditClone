@@ -1,34 +1,37 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import multer from 'multer';
-import { env } from '../config/env.js';
-import { ApiError } from '../utils/http.js';
+import { handleUpload as handleBlobUpload } from '@vercel/blob/client';
+import { ApiError, asyncHandler } from '../utils/http.js';
 
-fs.mkdirSync(env.uploadsDir, { recursive: true });
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
-const ALLOWED = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+/**
+ * Browser uploads go directly to Vercel Blob. This route only authorizes the upload
+ * and returns a short-lived client token, so the file never passes through the function.
+ */
+export const createUploadToken = asyncHandler(async (req, res) => {
+  if (!req.user) throw new ApiError(401, 'Authentication required');
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    throw new ApiError(503, 'Image uploads are not configured');
+  }
+  if (!req.body || req.body.type !== 'blob.generate-client-token') {
+    throw new ApiError(400, 'Invalid upload request');
+  }
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, env.uploadsDir),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase().slice(0, 5) || '.img';
-    cb(null, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`);
-  },
-});
-
-export const uploadImage = multer({
-  storage,
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
-  fileFilter: (_req, file, cb) => {
-    if (!ALLOWED.has(file.mimetype)) {
-      return cb(new ApiError(400, 'Only PNG, JPEG, WebP or GIF images are allowed'));
+  try {
+    const result = await handleBlobUpload({
+      request: req,
+      body: req.body,
+      onBeforeGenerateToken: async () => ({
+        allowedContentTypes: ALLOWED_IMAGE_TYPES,
+        maximumSizeInBytes: MAX_UPLOAD_BYTES,
+        addRandomSuffix: true,
+      }),
+    });
+    res.json(result);
+  } catch (error) {
+    if (error?.name === 'BlobError') {
+      throw new ApiError(400, error.message || 'Upload request failed');
     }
-    cb(null, true);
-  },
-}).single('file');
-
-export const handleUpload = (req, res) => {
-  if (!req.file) throw new ApiError(400, 'No image uploaded');
-  res.status(201).json({ url: `/uploads/${req.file.filename}`, size: req.file.size });
-};
+    throw error;
+  }
+});

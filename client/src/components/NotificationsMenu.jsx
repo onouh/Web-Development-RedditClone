@@ -50,9 +50,14 @@ export default function NotificationsMenu() {
       setItems((current) => [notification, ...current.filter((item) => item.id !== notification.id)].slice(0, 15));
       setUnread((current) => current + 1);
     };
+    const onConnect = () => queryClient.invalidateQueries({ queryKey: ['notifications'] });
     socket.on('notification:new', onNew);
-    return () => socket.off('notification:new', onNew);
-  }, [socket]);
+    socket.on('connect', onConnect);
+    return () => {
+      socket.off('notification:new', onNew);
+      socket.off('connect', onConnect);
+    };
+  }, [socket, queryClient]);
 
   if (!user) return null;
 

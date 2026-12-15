@@ -1,3 +1,5 @@
+import { upload } from '@vercel/blob/client';
+
 const ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 let accessToken = null;
@@ -18,6 +20,11 @@ export const setAccessToken = (token) => {
 export const getAccessToken = () => accessToken;
 
 export const socketOrigin = () => ORIGIN || window.location.origin;
+
+export function socketPath() {
+  // Same public prefix as the API, so both the Vercel rewrite and Vite proxy cover it.
+  return import.meta.env.VITE_SOCKET_PATH || '/api/socket.io';
+}
 
 /**
  * Non-sensitive marker set alongside the HTTP-only refresh cookie. With a cross-origin API
@@ -99,10 +106,39 @@ export async function api(path, { method = 'GET', body, formData } = {}) {
   return parse(response);
 }
 
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const ALLOWED_UPLOAD_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
 export async function uploadImage(file) {
-  const formData = new FormData();
-  formData.append('file', file);
-  return api('/uploads', { method: 'POST', formData });
+  if (!file) throw new ApiError('Choose an image to upload', 400);
+  if (file.size > MAX_UPLOAD_BYTES) throw new ApiError('Images must be 5 MB or smaller', 400);
+  if (file.type && !ALLOWED_UPLOAD_TYPES.has(file.type)) {
+    throw new ApiError('Only PNG, JPEG, WebP or GIF images are allowed', 400);
+  }
+
+  const runUpload = async () => {
+    const token = getAccessToken();
+    const blob = await upload(file.name, file, {
+      access: 'public',
+      handleUploadUrl: `${ORIGIN}/api/uploads`,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      contentType: file.type || undefined,
+    });
+    return { url: blob.url, size: file.size };
+  };
+
+  try {
+    return await runUpload();
+  } catch {
+    // Access tokens are short-lived; refresh once and retry the token request.
+    const session = await refreshSession().catch(() => null);
+    if (!session) throw new ApiError('Please log in again to upload images', 401);
+    try {
+      return await runUpload();
+    } catch (error) {
+      throw new ApiError(error?.message || 'Image upload failed', 400);
+    }
+  }
 }
 
 export const API_ORIGIN = ORIGIN;

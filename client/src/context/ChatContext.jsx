@@ -214,9 +214,20 @@ export function ChatProvider({ children }) {
       });
     };
 
+    // Vercel closes WebSocket connections at the function duration limit; resubscribe on reconnect.
+    const onConnect = () => {
+      if (activeRef.current) {
+        socket.emit('conversation:join', { conversationId: activeRef.current });
+      }
+      refreshConversations();
+    };
+
+    socket.on('connect', onConnect);
+    if (socket.connected) onConnect();
     socket.on('message:new', onMessage);
     socket.on('typing:update', onTyping);
     return () => {
+      socket.off('connect', onConnect);
       socket.off('message:new', onMessage);
       socket.off('typing:update', onTyping);
     };

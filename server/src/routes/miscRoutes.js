@@ -2,12 +2,11 @@ import { Router } from 'express';
 import { suggest, search, searchPosts } from '../controllers/searchController.js';
 import { listNotifications, markAllRead, markNotificationRead } from '../controllers/notificationController.js';
 import { modCheck } from '../controllers/moderationController.js';
-import { handleUpload, uploadImage } from '../middleware/upload.js';
+import { createUploadToken } from '../middleware/upload.js';
 import { optionalAuth, requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { modCheckSchema, searchQuerySchema } from '../validators/schemas.js';
 import { aiLimiter } from '../middleware/rateLimit.js';
-import { asyncHandler } from '../utils/http.js';
 
 const router = Router();
 
@@ -21,6 +20,7 @@ router.patch('/notifications/:notificationId/read', requireAuth, markNotificatio
 
 router.post('/ai/mod-check', requireAuth, aiLimiter, validate({ body: modCheckSchema }), modCheck);
 
-router.post('/uploads', requireAuth, uploadImage, asyncHandler(async (req, res) => handleUpload(req, res)));
+// Returns a Vercel Blob client token; the browser uploads the file directly to Blob storage.
+router.post('/uploads', requireAuth, createUploadToken);
 
 export default router;

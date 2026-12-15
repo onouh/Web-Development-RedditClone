@@ -381,7 +381,11 @@ describe('Socket.IO chat', () => {
     });
 
     const connect = (user) =>
-      ioClient(baseUrl, { auth: { token: signAccessToken(user) }, transports: ['websocket'] });
+      ioClient(baseUrl, {
+        path: '/api/socket.io',
+        auth: { token: signAccessToken(user) },
+        transports: ['websocket'],
+      });
 
     const aliceSocket = connect(alice);
     const bobSocket = connect(bob);
@@ -434,7 +438,11 @@ describe('Socket.IO chat', () => {
   });
 
   it('rejects unauthenticated socket connections', async () => {
-    const socket = ioClient(baseUrl, { transports: ['websocket'], reconnection: false });
+    const socket = ioClient(baseUrl, {
+      path: '/api/socket.io',
+      transports: ['websocket'],
+      reconnection: false,
+    });
     const error = await new Promise((resolve) => {
       socket.once('connect_error', resolve);
       setTimeout(() => resolve(new Error('timeout')), 5000);

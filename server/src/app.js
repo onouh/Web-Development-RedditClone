@@ -9,6 +9,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env.js';
+import { connectDatabase } from './config/db.js';
 import routes from './routes/index.js';
 import { notFoundHandler, errorHandler } from './middleware/error.js';
 import { openapi } from './docs/openapi.js';
@@ -42,7 +43,16 @@ app.use(cookieParser());
 app.use(compression());
 if (!env.isTest) app.use(morgan(env.isProduction ? 'combined' : 'dev'));
 
-app.use('/uploads', express.static(env.uploadsDir, { maxAge: '7d' }));
+// Serverless instances reuse the cached connection; local startup connects before listening.
+app.use(async (_req, res, next) => {
+  try {
+    await connectDatabase();
+    return next();
+  } catch (error) {
+    console.error('[api] database connection failed:', error.message);
+    return res.status(503).json({ error: { message: 'Database unavailable', status: 503 } });
+  }
+});
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'reddit-clone-api', env: env.nodeEnv, time: new Date().toISOString() });
@@ -60,11 +70,12 @@ app.use(
   }),
 );
 
-// In production the API can serve the built SPA (single-origin deployment).
+// In production the long-lived API server can serve the built SPA (single-origin deployment).
+// On Vercel the client service serves the SPA; /api/*, /api-docs* and /api/socket.io go to the server service.
 if (env.isProduction && fs.existsSync(clientDist)) {
   app.use(express.static(clientDist, { maxAge: '1h', index: false }));
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) return next();
+    if (req.path.startsWith('/api')) return next();
     return res.sendFile(path.join(clientDist, 'index.html'));
   });
 }
